@@ -64,3 +64,4 @@ encrypted sync gist, not in this repository. Older versions simply ignore featur
 | 49 | 2026-11-20 | `cf8e03c` | (current live) before split price fix |
 | 50 | 2026-12-29 | `8f86605` | (current live) before everyday spending from balances |
 | 51 | 2026-12-29 | `909d4b8` | Everyday spending from balances |
+| 52 | 2026-12-29 | `cf5cf8e` | History Edit button, change a trade's cash account |
