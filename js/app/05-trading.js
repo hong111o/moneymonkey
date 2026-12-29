@@ -238,9 +238,18 @@ function openTradeEdit(id) {
   if (!e) return toast('That trade is no longer here.');
   const kind = e.section === 'crypto' ? 'coin' : 'share';
   const sideName = { buy: 'Buy', sell: 'Sale', dividend: 'Dividend', split: 'Split' }[e.side] || 'Trade';
-  const otherCash = e.accountId && e.cashCurrency && e.cashCurrency !== e.currency;
-  const acct = e.accountId && state.accounts.find((a) => a.id === e.accountId);
   const trade = e.side === 'buy' || e.side === 'sell';
+  // Which account the cash went to or came from can be changed (or set, or removed).
+  const moves = e.side !== 'split' && !(e.side === 'dividend' && +e.reinvestQty > 0);
+  const acctOf = (v) => state.accounts.find((a) => a.id === v.accountId);
+  const curOpts = (v) => {
+    const a = acctOf(v);
+    if (!a) return [{ value: '', label: '—' }];
+    const first = v.accountId === e.accountId && e.cashCurrency ? e.cashCurrency : Calc.paymentCurrency(a, e.currency);
+    return [first, ...Calc.accountBalances(a).map((b) => b.currency).filter((c) => c !== first)].map((c) => ({ value: c, label: `${c} balance` }));
+  };
+  const cashCur = (v) => (acctOf(v) ? v.cashCurrency || curOpts(v)[0].value : '');
+  const sameCash = (v) => v.accountId === e.accountId && cashCur(v) === e.cashCurrency;
   const fields = [
     ...(trade ? [
       { key: 'quantity', label: kind === 'coin' ? 'Quantity' : 'Shares', type: 'number', required: true },
@@ -251,18 +260,28 @@ function openTradeEdit(id) {
     ...(e.side === 'dividend' && e.reinvestQty ? [{ key: 'reinvestQty', label: 'Shares bought with it', type: 'number', required: true }] : []),
     ...(e.side === 'split' ? [{ key: 'ratio', label: `New ${kind}s for each old one`, type: 'number', required: true }] : []),
     { key: 'date', label: 'Date', type: 'date', required: true },
-    ...(otherCash && acct ? [{ key: 'cashAmount', label: `${e.side === 'buy' ? 'Taken from' : 'Paid into'} ${acct.name} (${e.cashCurrency})`, type: 'number', help: 'What the broker actually charged or paid. Leave as it is to scale it with the new total.' }] : []),
+    ...(moves ? [
+      { key: 'accountId', label: 'Cash account', type: 'select', span: true, help: e.side === 'buy' ? 'Where the money came from.' : 'Where the money went.', options: () => [{ value: '', label: 'None — don’t change any cash balance' }, ...(e.accountId && !state.accounts.some((a) => a.id === e.accountId) ? [{ value: e.accountId, label: `${e.accountName || 'Deleted account'} (deleted)` }] : []), ...state.accounts.map((a) => ({ value: a.id, label: `${a.name}${a.platform ? ` · ${a.platform}` : ''}` }))] },
+      { key: 'cashCurrency', label: 'Currency', type: 'select', options: curOpts, showIf: (v) => !!acctOf(v) },
+      { key: 'cashAmount', label: 'Amount in that currency', type: 'number', showIf: (v) => !!acctOf(v) && cashCur(v) !== e.currency, help: 'What the broker actually charged or paid. Leave blank to use today’s rate (or, for the same account, to scale it with the new total).' },
+    ] : []),
   ];
-  const values = { quantity: e.quantity, price: e.price, fee: e.fee || 0, amount: e.amount, reinvestQty: e.reinvestQty, ratio: e.ratio, date: e.date, cashAmount: e.cashAmount };
+  const values = { quantity: e.quantity, price: e.price, fee: e.fee || 0, amount: e.amount, reinvestQty: e.reinvestQty, ratio: e.ratio, date: e.date, accountId: e.accountId || '', cashCurrency: e.cashCurrency || undefined, cashAmount: e.cashAmount };
   const patchOf = (v) => {
     const p = { date: v.date };
-    for (const f of fields) if (f.key !== 'date' && f.key !== 'cashAmount') p[f.key] = v[f.key] == null || v[f.key] === '' ? (f.key === 'fee' ? 0 : v[f.key]) : +v[f.key];
-    if (otherCash && v.cashAmount != null && +v.cashAmount !== +e.cashAmount) p.cashAmount = +v.cashAmount;
+    for (const f of fields) if (!['date', 'accountId', 'cashCurrency', 'cashAmount'].includes(f.key)) p[f.key] = v[f.key] == null || v[f.key] === '' ? (f.key === 'fee' ? 0 : v[f.key]) : +v[f.key];
+    if (!moves) return p;
+    if ((v.accountId || '') !== (e.accountId || '')) p.accountId = v.accountId || '';
+    if (acctOf(v)) {
+      if (cashCur(v) !== e.cashCurrency || p.accountId !== undefined) p.cashCurrency = cashCur(v);
+      const typed = v.cashAmount != null && v.cashAmount !== '' && cashCur(v) !== e.currency;
+      if (typed && !(sameCash(v) && +v.cashAmount === +e.cashAmount)) p.cashAmount = +v.cashAmount;
+    }
     return p;
   };
   // What it changes, worked out on a copy.
   const tryOn = (patch) => {
-    const copy = JSON.parse(JSON.stringify({ trades: state.trades, [e.section]: state[e.section], accounts: state.accounts, deleted: {} }));
+    const copy = JSON.parse(JSON.stringify({ trades: state.trades, [e.section]: state[e.section], accounts: state.accounts, fx: state.fx, deleted: {} }));
     Calc.editTrade(copy, id, patch, Date.now());
     return copy;
   };
@@ -277,11 +296,16 @@ function openTradeEdit(id) {
       const was = state.trades.find((x) => x.id === t.id);
       if (was && Math.abs((was.realised || 0) - (t.realised || 0)) > 0.004) out.push(`Profit on the ${fmtDate(t.date)} sale ${signed(was.realised, cur)} → <strong>${signed(t.realised, cur)}</strong>`);
     }
-    if (acct) {
-      const a1 = copy.accounts.find((a) => a.id === acct.id);
-      const line = (a) => (Calc.accountBalances(a).find((b) => b.currency === e.cashCurrency) || { amount: 0 }).amount;
-      const m = (x) => (x < 0 ? `<span class="neg">${money(x, e.cashCurrency)}</span>` : money(x, e.cashCurrency));
-      if (a1 && Math.abs(line(acct) - line(a1)) > 0.004) out.push(`${esc(acct.name)} ${m(line(acct))} → <strong>${m(line(a1))}</strong>`);
+    // Every cash balance that changes (the old and the new account).
+    for (const a0 of state.accounts) {
+      const a1 = copy.accounts.find((a) => a.id === a0.id);
+      if (!a1) continue;
+      const curs = new Set([...Calc.accountBalances(a0), ...Calc.accountBalances(a1)].map((b) => b.currency));
+      for (const c of curs) {
+        const line = (a) => (Calc.accountBalances(a).find((b) => b.currency === c) || { amount: 0 }).amount;
+        const m = (x) => (x < 0 ? `<span class="neg">${money(x, c)}</span>` : money(x, c));
+        if (Math.abs(line(a0) - line(a1)) > 0.004) out.push(`${esc(a0.name)} ${m(line(a0))} → <strong>${m(line(a1))}</strong>`);
+      }
     }
     return out;
   };
@@ -291,6 +315,13 @@ function openTradeEdit(id) {
     fields,
     values,
     submitLabel: 'Save changes',
+    // A different account or currency: the amount typed for the old one no longer applies.
+    onChange: (form, v, target) => {
+      if (target && (target.name === 'accountId' || target.name === 'cashCurrency') && form.elements.cashAmount) {
+        form.elements.cashAmount.value = sameCash(v) ? e.cashAmount ?? '' : '';
+        form.elements.cashAmount.dispatchEvent(new Event('change', { bubbles: true })); // redo what's shown and the preview
+      }
+    },
     preview: (v) => {
       try {
         const out = effect(tryOn(patchOf(v)));

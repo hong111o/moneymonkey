@@ -850,3 +850,23 @@ test('everyday account: the check-in works out unrecorded spending from its bala
   assert.deepEqual(errors, []);
   await ctx.close();
 });
+
+test('History: Edit button moves a sale’s cash to the right account', { skip: skip() }, async () => {
+  const { page, ctx, errors, go } = await demo();
+  await go('#history/stocks');
+  const ids = await page.evaluate(() => ({ futu: state.accounts.find((a) => a.name === 'Futu cash').id, hsbc: state.accounts.find((a) => Calc.accountBalances(a).some((b) => b.currency === 'USD') && a.name !== 'Futu cash').id }));
+  const before = await page.evaluate((x) => ({ futu: Calc.accountBalances(state.accounts.find((a) => a.id === x.futu)).find((b) => b.currency === 'USD').amount, other: (Calc.accountBalances(state.accounts.find((a) => a.id === x.hsbc)).find((b) => b.currency === 'USD') || { amount: 0 }).amount }), ids);
+  await page.click('.trade-history li:has-text("Sold") .trade-edit-btn');
+  await page.waitForTimeout(200);
+  await page.selectOption('dialog [name=accountId]', ids.hsbc);
+  await page.waitForTimeout(150);
+  assert.match(await page.textContent('dialog .form-preview'), /Futu cash/);
+  await page.click('dialog button[type=submit]');
+  await page.waitForTimeout(300);
+  const after = await page.evaluate((x) => ({ futu: Calc.accountBalances(state.accounts.find((a) => a.id === x.futu)).find((b) => b.currency === 'USD').amount, other: Calc.accountBalances(state.accounts.find((a) => a.id === x.hsbc)).find((b) => b.currency === 'USD').amount, t: state.trades.find((t) => t.side === 'sell').accountId }), ids);
+  assert.equal(Math.round((before.futu - after.futu) * 100) / 100, 2279);
+  assert.equal(Math.round((after.other - before.other) * 100) / 100, 2279);
+  assert.equal(after.t, ids.hsbc);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});

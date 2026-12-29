@@ -1362,6 +1362,30 @@
     const was = replay(later);
     const now = replay(next ? later.map((e) => (e === old ? next : e)) : later.filter((e) => e !== old));
 
+    // Where the cash goes now, worked out before anything changes (so a missing rate changes nothing).
+    const sign = (e) => (e.side === 'buy' ? -1 : 1);
+    const grossOf = (e) => (e.side === 'dividend' ? e.amount : e.total);
+    const findAcct = (aid) => (aid ? (state.accounts || []).find((a) => a.id === aid) : null);
+    const oldAcct = findAcct(old.accountId);
+    let cashPlan = null; // null: leave the trade's cash fields as they are
+    if (next) {
+      const moves = next.side !== 'split' && !(next.side === 'dividend' && +next.reinvestQty > 0);
+      const chosen = patch.accountId !== undefined;
+      const newAcct = moves ? findAcct(chosen ? patch.accountId : old.accountId) : null;
+      if (newAcct) {
+        const switched = newAcct.id !== old.accountId;
+        const cur = patch.cashCurrency || (switched || !old.cashCurrency ? paymentCurrency(newAcct, next.currency) : old.cashCurrency);
+        let cash = patch.cashAmount != null && patch.cashAmount !== '' ? +patch.cashAmount : null;
+        if (cash == null) {
+          if (cur === next.currency) cash = grossOf(next);
+          else if (cur === old.cashCurrency && old.cashAmount != null && grossOf(old)) cash = (old.cashAmount * grossOf(next)) / grossOf(old);
+          else cash = convert(grossOf(next), next.currency, cur, state.fx);
+        }
+        if (!isFinite(cash)) throw new Error(`No exchange rate for ${next.currency} → ${cur} — enter the amount in ${cur}.`);
+        cashPlan = { acct: newAcct, currency: cur, amount: round2(cash) };
+      } else if (chosen || !moves || (old.accountId && oldAcct)) cashPlan = { acct: null };
+    }
+
     // The holding: the difference between the two replays.
     const list = state[old.section] = state[old.section] || [];
     let h = list.find((x) => x.id === old.holdingId);
@@ -1386,19 +1410,17 @@
       if (state.deleted) delete state.deleted[h.id];
     }
 
-    // Cash: put back what the trade moved, then move the new amount.
-    const sign = (e) => (e.side === 'buy' ? -1 : 1);
-    const acct = old.accountId ? (state.accounts || []).find((a) => a.id === old.accountId) : null;
-    if (acct && old.cashAmount != null) {
-      adjustLine(acct, old.cashCurrency, -sign(old) * old.cashAmount, old.date);
-      if (next) {
-        const grossOf = (e) => (e.side === 'dividend' ? e.amount : e.total);
-        let cash = patch.cashAmount != null ? +patch.cashAmount : null;
-        if (cash == null) cash = next.cashCurrency === next.currency ? grossOf(next) : grossOf(old) ? old.cashAmount * grossOf(next) / grossOf(old) : old.cashAmount;
-        next.cashAmount = round2(cash);
-        adjustLine(acct, next.cashCurrency, sign(next) * next.cashAmount, next.date);
-      }
-      acct._mt = nowMs;
+    // Cash: put back what the trade moved, then move the new amount (in the account chosen).
+    if (oldAcct && old.cashAmount != null) {
+      adjustLine(oldAcct, old.cashCurrency, -sign(old) * old.cashAmount, old.date);
+      oldAcct._mt = nowMs;
+    }
+    if (next && cashPlan) {
+      if (cashPlan.acct) {
+        Object.assign(next, { accountId: cashPlan.acct.id, accountName: cashPlan.acct.name, cashCurrency: cashPlan.currency, cashAmount: cashPlan.amount });
+        adjustLine(cashPlan.acct, cashPlan.currency, sign(next) * cashPlan.amount, next.date);
+        cashPlan.acct._mt = nowMs;
+      } else Object.assign(next, { accountId: null, accountName: null, cashCurrency: null, cashAmount: null });
     }
 
     // The trades: later ones get their new "before" and profit; this one is changed or removed.

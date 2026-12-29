@@ -545,7 +545,7 @@ function renderHistoryPage(key) {
   const rows = shown.map((t) => {
     const m = (t.date || '').slice(0, 7);
     const head = m !== lastMonth ? `<li class="hist-month-head">${esc(fmtMonth((lastMonth = m)))}</li>` : '';
-    return `${head}<li class="clickable" data-action="trade-edit" data-id="${esc(t.id)}" tabindex="0" title="Change or delete"><span class="ev-date">${fmtDate(t.date)}</span><span class="ev-label"><span class="badge ${t.side === 'sell' ? 'kind-income' : t.side === 'buy' ? 'kind-expense' : ''}">${sideLabel[t.side] || t.side}</span> ${activityText({ ...t, kind: 'trade' })}<span class="sub">${esc(t.platform || 'No platform')}${held.has(t.holdingId) ? '' : ' · no longer held'}</span></span><span class="chev" aria-hidden="true">›</span></li>`;
+    return `${head}<li class="clickable" data-action="trade-edit" data-id="${esc(t.id)}" tabindex="0" title="Change or delete"><span class="ev-date">${fmtDate(t.date)}</span><span class="ev-label"><span class="badge ${t.side === 'sell' ? 'kind-income' : t.side === 'buy' ? 'kind-expense' : ''}">${sideLabel[t.side] || t.side}</span> ${activityText({ ...t, kind: 'trade' })}<span class="sub">${esc(t.platform || 'No platform')}${held.has(t.holdingId) ? '' : ' · no longer held'}</span></span><button type="button" class="btn small trade-edit-btn" data-action="trade-edit" data-id="${esc(t.id)}" aria-label="Edit this ${esc(sideLabel[t.side] || 'trade').toLowerCase()}">Edit</button></li>`;
   }).join('');
   const sel = (attr, opts, cur, label) => `<select class="filter" ${attr} aria-label="${label}">${opts.map(([v, l]) => `<option value="${esc(v)}" ${cur === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>`;
   return `${back}

@@ -1077,3 +1077,29 @@ test('everyday spending: expected balance from ticked payments, split over month
   assert.equal(sum.split.everyday, 600);
   assert.equal(sum.split.unallocated, 2400);
 });
+
+test('editing a trade can move its cash to another account', () => {
+  const state = {
+    fx: { base: 'USD', rates: { USD: 1, GBP: 0.8 } },
+    accounts: [{ id: 'wrong', name: 'Wrong', balances: [{ currency: 'USD', amount: 0 }] }, { id: 'right', name: 'Right', balances: [{ currency: 'USD', amount: 100 }] }, { id: 'uk', name: 'UK', balances: [{ currency: 'GBP', amount: 0 }] }],
+    stocks: [{ id: 'h', symbol: 'AAPL', currency: 'USD', quantity: 10, avgCost: 100, source: 'live' }],
+  };
+  C.applyTrade(state, { id: 's', side: 'sell', section: 'stocks', holdingId: 'h', quantity: 5, price: 200, fee: 0, date: '2026-12-01', accountId: 'wrong', cashCurrency: 'USD' }, 1);
+  assert.equal(state.accounts[0].balances[0].amount, 1000);
+  C.editTrade(state, 's', { accountId: 'right' }, 2);
+  assert.equal(state.accounts[0].balances[0].amount, 0);
+  assert.equal(state.accounts[1].balances[0].amount, 1100);
+  const t = state.trades[0];
+  assert.deepEqual([t.accountId, t.accountName, t.cashCurrency, t.cashAmount], ['right', 'Right', 'USD', 1000]);
+  assert.equal(state.stocks[0].quantity, 5); // holding unchanged
+  // To an account in another currency: today's rate unless the amount is given.
+  C.editTrade(state, 's', { accountId: 'uk' }, 3);
+  assert.equal(state.accounts[1].balances[0].amount, 100);
+  assert.equal(state.accounts[2].balances[0].amount, 800);
+  C.editTrade(state, 's', { cashAmount: 790 }, 4);
+  assert.equal(state.accounts[2].balances[0].amount, 790);
+  // No account: the cash change is removed.
+  C.editTrade(state, 's', { accountId: '' }, 5);
+  assert.equal(state.accounts[2].balances[0].amount, 0);
+  assert.equal(state.trades[0].accountId, null);
+});

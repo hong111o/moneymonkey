@@ -226,7 +226,7 @@ At the top of Stocks & ETFs and of Crypto, a chart like the net worth one shows 
 
 ### Change or delete a trade
 
-Typed a wrong price, quantity, fee or date? Tap the trade in **History** (or in a holding's or account's activity). Before you save, the window shows what changes.
+Typed a wrong price, quantity, fee, date or cash account? Tap **Edit** next to the trade in **History** (or tap it in a holding's or account's activity). You can also move its cash to another account, or to none: the old account gets the money back and the new one is changed instead (in another currency, enter what the broker charged or leave it blank for today's rate). Before you save, the window shows what changes.
 - **Save changes:** MoneyMonkey works the holding out again from that trade on: the average cost, the profit on later sales, and the cash the trade moved. Anything you changed by hand on the holding since is kept.
 - **Delete:** reverses the trade. A holding removed by a sale you delete comes back (stocks).
 - It won't save a change that would make a later sale sell more than you held.
