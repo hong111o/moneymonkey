@@ -206,6 +206,15 @@ const accountDeposits = (a) => state.deposits.filter((d) => d.accountId === a.id
 const depositsTotal = (deps) => deps.reduce((t, d) => t + (toBase(Calc.depositValue(d, todayISO()).value, d.currency) || 0), 0);
 const accountName = (id) => (state.accounts.find((a) => a.id === id) || {}).name || '';
 const cardById = (id) => state.cards.find((c) => c.id === id);
+// Only ask "is this rent from a property?" for income that could be: already linked, called
+// rent, or the same amount as a property's rent.
+function looksLikeRent(v) {
+  const props = state.properties.filter((p) => +p.monthlyRent > 0);
+  if (!props.length) return false;
+  if (v.propertyId || (v.rentLink && v.rentLink !== '__none')) return true;
+  if (/rent|租/i.test(`${v.name || ''} ${v.category || ''}`)) return true;
+  return props.some((p) => Math.abs((+p.monthlyRent || 0) - (+v.amount || 0)) < 0.005);
+}
 const accountOptions = () => state.accounts.map((a) => ({ value: a.id, label: `${a.name}${a.platform ? ` · ${a.platform}` : ''}` }));
 // "due 25 Nov", "paid ✓", "overdue since 25 Oct" for a card statement
 function billStatus(e) {

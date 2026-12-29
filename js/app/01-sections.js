@@ -365,7 +365,7 @@ const SECTIONS = {
       { key: 'changes', label: 'Amount changes', type: 'changes', span: true, showIf: (v) => v.frequency !== 'once', help: 'A new amount and the date it starts, e.g. a price rise from next month. Earlier months keep the old amount.' },
       { key: 'onCard', label: 'Paid by credit card (already included in the card spending I record)', type: 'checkbox', span: true, showIf: (v) => v.kind === 'expense' || v.kind === 'subscription' },
       {
-        key: 'rentLink', label: 'Is this rent from one of your properties?', type: 'select', span: true, transient: true, showIf: (v) => v.kind === 'income' && state.properties.some((p) => +p.monthlyRent > 0),
+        key: 'rentLink', label: 'Is this rent from one of your properties?', type: 'select', span: true, transient: true, showIf: (v) => v.kind === 'income' && looksLikeRent(v),
         options: () => [{ value: '', label: 'Detect automatically (same amount as a property’s rent)' }, { value: '__none', label: 'No — separate income' }, ...state.properties.filter((p) => +p.monthlyRent > 0).map((p) => ({ value: p.id, label: `Yes — rent from “${p.name}”` }))],
         help: 'Property rent already counts as income from the property itself; linking makes sure it’s only counted once.',
       },

@@ -870,3 +870,25 @@ test('History: Edit button moves a sale’s cash to the right account', { skip: 
   assert.deepEqual(errors, []);
   await ctx.close();
 });
+
+test('Cash Flow form: the property-rent question only shows for income that could be rent', { skip: skip() }, async () => {
+  const { page, ctx, errors } = await demo();
+  const rent = await page.evaluate(() => { const p = state.properties.find((x) => +x.monthlyRent > 0); return p && +p.monthlyRent; });
+  assert.ok(rent, 'demo has a rented property');
+  await page.evaluate(() => editItem('cashflows', null, { kind: 'income' }));
+  await page.waitForTimeout(200);
+  const shown = async () => { await page.press('dialog [name=amount]', 'Tab'); await page.waitForTimeout(100); return page.isVisible('dialog [data-field=rentLink]'); };
+  await page.fill('dialog [name=name]', 'Salary');
+  await page.fill('dialog [name=amount]', '30000');
+  await page.waitForTimeout(100);
+  assert.equal(await shown(), false, 'not for salary');
+  await page.fill('dialog [name=name]', 'Flat rent');
+  await page.waitForTimeout(100);
+  assert.equal(await shown(), true, 'named rent');
+  await page.fill('dialog [name=name]', 'Tenant');
+  await page.fill('dialog [name=amount]', String(rent));
+  await page.waitForTimeout(100);
+  assert.equal(await shown(), true, 'same amount as a property’s rent');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
