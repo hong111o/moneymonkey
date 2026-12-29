@@ -502,7 +502,7 @@ test('loan repayments count in spending once, even when also entered as a bill',
   assert.equal(s.loanRepayments, 1190); // mortgage + car; card debt and paid-off loan excluded
   assert.equal(s.billsMonthly, 210); // storage + Netflix; the matched mortgage bill isn't counted again
   assert.equal(s.spending, 210 + 1190);
-  assert.deepEqual(s.split, { bills: 200, card: 10, loans: 1190, saving: 500, unallocated: 4000 - 200 - 10 - 1190 - 500 });
+  assert.deepEqual(s.split, { bills: 200, card: 10, everyday: 0, loans: 1190, saving: 500, unallocated: 4000 - 200 - 10 - 1190 - 500 });
   assert.equal(s.fixedCosts, 1400);
   close(s.fixedPct, 1400 / 4000);
   assert.equal(s.flexibleCosts, null); // unknown until card statements are recorded
@@ -1047,4 +1047,33 @@ test('a split leaves a live price alone (the market already split it) but splits
   C.applyTrade(state, { id: 's2', side: 'split', section: 'stocks', holdingId: 'm', ratio: 10, date: '2026-11-20' }, 2);
   assert.deepEqual([state.stocks[0].quantity, state.stocks[0].avgCost, state.stocks[0].lastPrice, state.stocks[0].prevClose], [100, 100, 120, 118]);
   assert.deepEqual([state.stocks[1].quantity, state.stocks[1].avgCost, state.stocks[1].manualPrice], [100, 100, 120]);
+});
+
+test('everyday spending: expected balance from ticked payments, split over months by days', () => {
+  const acct = { id: 'uk', balances: [{ currency: 'GBP', amount: 1500 }] };
+  const state = { fx: { base: 'GBP', rates: { GBP: 1, HKD: 10 } }, accounts: [acct] };
+  const paid = [
+    { name: 'Salary', accountId: 'uk', currency: 'GBP', amount: 3000, sign: 1 },
+    { name: 'Rent', accountId: 'uk', currency: 'GBP', amount: 1200, sign: -1 },
+    { name: 'Phone', accountId: 'uk', currency: 'HKD', amount: 200, sign: -1 }, // paid from the GBP line: £20
+    { name: 'Other account', accountId: 'hk', currency: 'HKD', amount: 999, sign: -1 },
+    { name: 'From HK', accountId: 'hk', toAccountId: 'uk', currency: 'HKD', toCurrency: 'GBP', received: 95, amount: 1000, sign: -1 },
+  ];
+  const r = C.expectedBalance(state, acct, 'GBP', 1500, paid);
+  assert.equal(r.expected, 1500 + 3000 - 1200 - 20 + 95);
+  assert.equal(r.parts.length, 4);
+  // 10 Nov → 8 Dec: 20 days in Nov, 8 in Dec; parts add up exactly.
+  const sp = C.splitByMonth('2026-11-10', '2026-12-08', 1575);
+  assert.deepEqual(sp.map((x) => [x.month, x.days]), [['2026-11', 20], ['2026-12', 8]]);
+  assert.equal(sp[0].amount, 1125);
+  assert.equal(sp[0].amount + sp[1].amount, 1575);
+  assert.deepEqual(C.splitByMonth(null, '2026-12-08', 10), [{ month: '2026-12', amount: 10, days: 1 }]);
+  // Counted as actual spending in the summary.
+  const s = { ...state, settings: { baseCurrency: 'GBP' }, everyday: [{ id: 'e', accountId: 'uk', currency: 'GBP', amount: 600, month: '2026-11' }] };
+  assert.equal(C.spendingByMonth([...(s.everyday)], (v) => v)[0].total, 600);
+  const sum = C.summarize({ ...s, cashflows: [{ id: 'sal', name: 'Salary', kind: 'income', amount: 3000, currency: 'GBP', frequency: 'monthly', active: true }] }, '2026-12-01');
+  assert.equal(sum.spendingSource, 'actual');
+  assert.equal(sum.spending, 600);
+  assert.equal(sum.split.everyday, 600);
+  assert.equal(sum.split.unallocated, 2400);
 });

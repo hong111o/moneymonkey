@@ -17,7 +17,7 @@ function openForm({ title, fields, values = {}, isNew, onSave, onDelete, preview
     if (f.onlyNew && !isNew) return '';
     const v = vals[f.key];
     const cls = f.span ? 'span-2' : '';
-    if (f.type === 'checkbox') return `<label class="check ${cls}" data-field="${f.key}"><input type="checkbox" name="${f.key}" ${v ? 'checked' : ''}> ${f.label}</label>`;
+    if (f.type === 'checkbox') return `<label class="check ${cls}${f.help ? ' with-help' : ''}" data-field="${f.key}"><input type="checkbox" name="${f.key}" ${v ? 'checked' : ''}> <span>${f.label}${f.help ? `<small>${f.help}</small>` : ''}</span></label>`;
     if (f.type === 'balances') {
       const rows = (v && v.length ? v : [{ currency: base(), amount: null }]).map(balanceRow).join('');
       return `<div class="balances-field ${cls}" data-field="${f.key}"><span class="field-label">${f.label}${f.required ? ' <span class="req">*</span>' : ''}</span>

@@ -31,7 +31,7 @@ function defaultState() {
     settings: { baseCurrency: 'USD', finnhubKey: '', refreshSec: 60, theme: 'auto', privacy: false, checkinDay: 1 },
     settingsMt: 0,
     accounts: [], stocks: [], crypto: [], deposits: [], properties: [], others: [], liabilities: [], cashflows: [], spending: [], cards: [], goals: [],
-    activity: [],
+    activity: [], trades: [], everyday: [],
     platformMeta: {},
     deleted: {},
     history: [],
@@ -44,7 +44,7 @@ function normalize(raw) {
   const d = defaultState();
   const s = { ...d, ...(raw || {}) };
   s.settings = { ...d.settings, ...(raw && raw.settings) };
-  for (const k of [...LIST_SECTIONS, 'activity', 'history', 'trades']) if (!Array.isArray(s[k])) s[k] = [];
+  for (const k of [...LIST_SECTIONS, 'activity', 'history', 'trades', 'everyday']) if (!Array.isArray(s[k])) s[k] = [];
   for (const k of ['platformMeta', 'deleted']) if (!s[k] || typeof s[k] !== 'object') s[k] = {};
   if (!s.fx || !s.fx.rates) s.fx = d.fx;
   Calc.migratePlatforms(s);

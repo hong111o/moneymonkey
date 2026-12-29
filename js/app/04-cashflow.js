@@ -72,6 +72,7 @@ function renderFlowGroups() {
 const SPLIT_PARTS = [
   ['bills', 'Bank bills', 'var(--series-1)', 'bills'],
   ['card', 'Card spending', 'var(--series-2)', 'card'],
+  ['everyday', 'Everyday spending (debit)', 'var(--series-4)', 'spending'],
   ['loans', 'Loans', 'var(--neg)', 'loans'],
   ['saving', 'Planned saving', 'var(--series-3)', 'saving'],
 ];
@@ -145,10 +146,12 @@ function monthFigures({ withCurrent = false } = {}) {
   const saved = new Map();
   for (const h of state.history) if (h.income != null && (h.currency || base()) === base()) saved.set(h.date.slice(0, 7), h);
   const cardByMonth = new Map(s.spendMonths.map((m) => [m.month, m.total]));
+  // Everyday (debit) spending worked out from balances at check-ins.
+  const everydayByMonth = new Map(s.everydayMonths.map((m) => [m.month, m.total]));
   // Months with a card statement or a one-off, and every earlier month the app saved figures for.
   const savedMonths = [...saved.keys()].filter((m) => m < thisMonth || (withCurrent && m === thisMonth));
   if (withCurrent) savedMonths.push(thisMonth);
-  return [...new Set([...cardByMonth.keys(), ...extras.keys(), ...savedMonths])].sort().reverse().map((month) => {
+  return [...new Set([...cardByMonth.keys(), ...everydayByMonth.keys(), ...extras.keys(), ...savedMonths])].sort().reverse().map((month) => {
     const pl = saved.get(month) || (month === thisMonth ? today : null);
     const plan = pl || today;
     const x = extras.get(month) || { in: 0, out: 0, names: [] };
@@ -156,8 +159,9 @@ function monthFigures({ withCurrent = false } = {}) {
     const total = cardByMonth.get(month);
     const card = total ?? plan.cardFixed;
     const income = plan.income + x.in;
-    const spending = card + plan.fixed + x.out;
-    return { month, label: fmtMonth(month), noStatement: total == null, todayPlan: !pl, regular: plan.income, fixed: plan.fixed, card, xin: x.in, xout: x.out, names: x.names, income, spending, net: income - spending };
+    const everyday = everydayByMonth.get(month) || 0;
+    const spending = card + everyday + plan.fixed + x.out;
+    return { month, label: fmtMonth(month), noStatement: total == null, todayPlan: !pl, regular: plan.income, fixed: plan.fixed, card, everyday, xin: x.in, xout: x.out, names: x.names, income, spending, net: income - spending };
   });
 }
 
@@ -190,7 +194,7 @@ function renderHistory() {
       <span class="hist-month">${m.label}${m.sub || extraSub(m) ? `<div class="sub">${[m.sub, extraSub(m)].filter(Boolean).join(' · ')}</div>` : ''}</span>
       <span class="hist-bars">
         <span class="hist-bar in" style="width:${(m.income / max) * 100}%" data-tip="Income: ${esc(money(m.income, base(), 0))}${m.xin ? ` (regular ${esc(money(m.regular, base(), 0))} + extra ${esc(money(m.xin, base(), 0))}${m.names ? ` — ${esc(m.names.join(', '))}` : ''})` : ''}"></span>
-        <span class="hist-bar out" style="width:${(m.spending / max) * 100}%" data-tip="Spent: ${esc(money(m.spending, base(), 0))} (cards ${esc(money(m.card, base(), 0))}${m.xout ? `, one-off ${esc(money(m.xout, base(), 0))}` : ''})"></span>
+        <span class="hist-bar out" style="width:${(m.spending / max) * 100}%" data-tip="Spent: ${esc(money(m.spending, base(), 0))} (cards ${esc(money(m.card, base(), 0))}${m.everyday ? `, everyday ${esc(money(m.everyday, base(), 0))}` : ''}${m.xout ? `, one-off ${esc(money(m.xout, base(), 0))}` : ''})"></span>
       </span>
       <span class="num ${m.net >= 0 ? 'pos' : 'neg'}">${m.net >= 0 ? '+' : '−'}${money(Math.abs(m.net), base(), 0)}</span>
     </div>`).join('');
@@ -507,6 +511,19 @@ function monthDetailHtml(ym, m) {
     ? lines(fromBreak('cardBills', 'bill paid by card'), m.spending, false)
     : lines(statements.map((e) => { const c = cardById(e.cardId); return { name: c ? c.name : e.platform || 'Card', v: toBase(e.amount, e.currency) || 0, sub: 'statement', tap: `data-action="edit" data-sec="spending" data-id="${esc(e.id)}" tabindex="0"`, prev: hasPrev ? prevStatements.get(e.cardId) ?? null : null, id: `card:${e.cardId}` }; }), m.spending, false);
   const oneOffOut = lines(oneOffs.filter((c) => c.kind === 'expense' || c.kind === 'subscription').map(oneOff), m.spending, false);
+  // Everyday spending worked out from an account's balance at a check-in (one line per account).
+  const evByAcct = new Map();
+  for (const e of (state.everyday || []).filter((x) => x.month === ym)) {
+    const k = e.accountId;
+    const r = evByAcct.get(k) || { id: `ev:${k}`, name: `${(state.accounts.find((a) => a.id === k) || {}).name || e.accountName || 'Account'}`, v: 0, ids: [], spans: [] };
+    r.v += toBase(e.amount, e.currency) || 0;
+    r.ids.push(e.id);
+    r.spans.push(`${fmtDate(e.from || e.to).replace(/ \d{4}$/, '')}–${fmtDate(e.to).replace(/ \d{4}$/, '')}`);
+    evByAcct.set(k, r);
+  }
+  const prevEv = new Map();
+  for (const e of (state.everyday || []).filter((x) => x.month === prevYm)) prevEv.set(`ev:${e.accountId}`, (prevEv.get(`ev:${e.accountId}`) || 0) + (toBase(e.amount, e.currency) || 0));
+  const everydayLines = lines([...evByAcct.values()].map((r) => ({ ...r, sub: `from its balance · ${r.spans.join(', ')}`, tap: `data-action="everyday-edit" data-id="${esc(r.ids.join(','))}" tabindex="0"`, prev: hasPrev ? prevEv.get(r.id) ?? null : null })), m.spending, false);
   const group = (title, html, total, note = '') => (html ? `<h3>${title} <span class="sub">· ${money(total, base(), 0)}${note ? ` · ${note}` : ''}</span></h3><ul class="month-lines">${html}</ul>` : '');
   const status = recorded && !recorded.rebuilt
     ? '<span class="badge" title="Saved as it was during the month.">Saved</span>'
@@ -519,6 +536,7 @@ function monthDetailHtml(ym, m) {
       </div>
       <div class="m-col m-out">
         ${group('Card spending', cardLines, m.card, noStatement ? '<span class="warn-text">no statement yet</span>' : '')}
+        ${everydayLines ? group('Everyday spending', everydayLines, m.everyday, 'debit card, cash') : ''}
         ${group('Fixed bills &amp; loan repayments', fixedLines, m.fixed)}
         ${oneOffOut ? group('One-off costs', oneOffOut, m.xout) : ''}
         <div class="m-col-total"><span>Total spent</span><strong>${money(m.spending, base(), 0)}</strong></div>

@@ -63,6 +63,16 @@ The boxes pop up at most once a day per device, and alerts on the dashboard stay
 
 **Paid from a different account?** Tap **Change** next to the account in any payment box to pick another one for that payment. Tick **"Always pay this from here"** to make it the usual account for that bill, card, income or saver. If the account doesn't hold the payment's currency, you choose which balance it came from, as usual.
 
+### Everyday spending from a balance (debit card, cash)
+
+You don't have to record debit-card spending item by item. Tick **Everyday spending account (debit card)** on the account (e.g. a UK current account). At each check-in, type its balance from your bank app, and MoneyMonkey works out the rest:
+- **What it should be:** the balance in the app (it already follows everything recorded: confirmed payments, transfers, buys), plus the payments ticked in the check-in as "already in these balances" (e.g. salary in, rent out).
+- **Everyday spending = what it should be − what you typed.** It's shown before you save, and you can lower it if part of it was a transfer or a cost you recorded elsewhere.
+- **A balance higher than expected** (a refund, money from a friend) isn't counted as spending. Add it under Extra income if it was income.
+- **Split by days** between the last time you typed this balance (check-in or the account's form) and today, so a check-in on 8 Dec puts the right share in November.
+- **In Cash Flow** it's counted as spending in Month by month, the Months tab (Everyday spending, tap to change or delete) and the monthly spending average.
+- Anything you didn't record (e.g. a transfer you forgot) is counted as spending, which is why the check-in shows the amount before saving.
+
 **Chose the wrong option?**
 - **Straight away:** for 5 seconds after any answer or check-in save, an **Undo** button appears. It puts everything back exactly as it was: balances, paid marks and saver payments. Then it asks again. The payment returns to the box, or the check-in reopens with everything you typed still filled in.
 - **Later:** every answer ("Deduct", "Already included", "Not paid", and items ticked in a check-in) is listed in the account's **Activity** with an **Undo** button. It reverses any balance change and puts the payment back in the "to confirm" list.

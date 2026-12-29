@@ -845,9 +845,13 @@
     const spendMonths = spendingByMonth(state.spending, toBase);
     const recentSpend = spendMonths.slice(0, SPENDING_AVG_MONTHS);
     const cardSpendAvg = recentSpend.length ? recentSpend.reduce((a, m) => a + m.total, 0) / recentSpend.length : null;
+    // Everyday (debit) spending worked out from balances at check-ins: averaged the same way.
+    const everydayMonths = spendingByMonth(state.everyday, toBase);
+    const recentEveryday = everydayMonths.slice(0, SPENDING_AVG_MONTHS);
+    const everydayAvg = recentEveryday.length ? recentEveryday.reduce((a, m) => a + m.total, 0) / recentEveryday.length : 0;
     const billsMonthly = flow.expense + flow.subscription;
     const estimatedSpending = billsMonthly + loanRepayments;
-    const actualSpending = cardSpendAvg == null ? null : cardSpendAvg + notOnCard + loanRepayments;
+    const actualSpending = cardSpendAvg == null && !recentEveryday.length ? null : (cardSpendAvg ?? cardPaidBills) + everydayAvg + notOnCard + loanRepayments;
     const spending = actualSpending ?? estimatedSpending;
     // Saver interest the user already entered as an income item (linked to that account and
     // named/categorised "interest") isn't added again.
@@ -871,10 +875,11 @@
     const split = {
       bills: notOnCard,
       card: cardSpending,
+      everyday: everydayAvg,
       loans: loanRepayments,
       saving: flow.saving + regularSaving + fdInterestRenew + dividends.reinvested,
     };
-    split.unallocated = incomeTotal - (split.bills + split.card + split.loans + split.saving);
+    split.unallocated = incomeTotal - (split.bills + split.card + split.everyday + split.loans + split.saving);
     // Fixed = regular commitments however they're paid; flexible = the rest of card spending.
     const fixedCosts = notOnCard + cardPaidBills + loanRepayments;
     const flexibleCosts = cardSpendAvg == null ? null : Math.max(0, cardSpendAvg - cardPaidBills);
@@ -930,6 +935,8 @@
       estimatedSpending,
       actualSpending,
       cardSpendAvg,
+      everydayAvg,
+      everydayMonths,
       spendAvgMonths: recentSpend.length,
       notOnCard,
       spendMonths,
@@ -1065,6 +1072,50 @@
     const lines = accountBalances(acct || {});
     if (!lines.length || lines.some((b) => b.currency === currency)) return currency;
     return lines.slice().sort((a, b) => (+b.amount || 0) - (+a.amount || 0))[0].currency;
+  }
+
+  // ---------- everyday spending from an account's balance ----------
+  // Debit-card spending isn't entered item by item. At a check-in, what an "everyday" account
+  // should hold now is its balance in the app (which already follows everything recorded) plus
+  // the payments the typed balance already includes (ticked in the check-in). Whatever the typed
+  // balance is below that is spending nobody recorded. `paidAlready` = pending payments ticked.
+  function expectedBalance(state, acct, currency, value, paidAlready) {
+    let expected = +value || 0;
+    const parts = [];
+    const inCur = (amount, from, to) => (from === to ? +amount : convert(+amount, from, to, state.fx));
+    for (const p of paidAlready || []) {
+      if (p.accountId === acct.id) {
+        const cur = paymentCurrency(acct, p.currency);
+        const amt = inCur(p.amount, p.currency, cur);
+        if (cur === currency && isFinite(amt)) { expected += p.sign * amt; parts.push({ name: p.name, amount: round2(p.sign * amt) }); }
+      }
+      if (p.toAccountId && p.toAccountId === acct.id) {
+        const cur = p.toCurrency || paymentCurrency(acct, p.currency);
+        const amt = cur !== p.currency && p.received != null ? +p.received : inCur(p.amount, p.currency, cur);
+        if (cur === currency && isFinite(amt)) { expected += amt; parts.push({ name: p.name, amount: round2(amt) }); }
+      }
+    }
+    return { expected: round2(expected), parts };
+  }
+
+  // `amount` spread over the days after `from` up to and including `to`, by month (the parts add
+  // up to the amount exactly). Without an earlier date it all goes in `to`'s month.
+  function splitByMonth(from, to, amount) {
+    if (!from || from >= to) return [{ month: to.slice(0, 7), amount: round2(amount), days: 1 }];
+    const days = new Map();
+    let n = 0;
+    for (let d = addDays(parseDate(from), 1), end = parseDate(to); d <= end; d = addDays(d, 1)) {
+      const m = toISO(d).slice(0, 7);
+      days.set(m, (days.get(m) || 0) + 1);
+      n++;
+    }
+    const list = [...days.entries()];
+    let left = round2(amount);
+    return list.map(([month, d], i) => {
+      const a = i === list.length - 1 ? left : round2((amount * d) / n);
+      left = round2(left - a);
+      return { month, amount: a, days: d };
+    });
   }
 
   // Confirms (apply = true: change the balance by `amount`) or dismisses a pending payment.
@@ -1657,6 +1708,6 @@
     itemValue, itemParts, itemValues, migratePlatforms, platformBreakdown,
     accountBalances, migrateAccounts, cashByCurrency, accountForPlatform, linkDeposits,
     unpaidCardBills, cardDueDate, linkCards,
-    balanceValue, adjustLine, pendingPayments, resolvePayment, undoPayment, paymentCurrency, regularSaverSchedule, regularPaid, shortfall, applyTrade, editTrade, realisedProfit, dividendsReceived, transfer, checkinDate, checkinDue, recordCheckin,
+    balanceValue, adjustLine, pendingPayments, resolvePayment, undoPayment, paymentCurrency, regularSaverSchedule, regularPaid, shortfall, expectedBalance, splitByMonth, applyTrade, editTrade, realisedProfit, dividendsReceived, transfer, checkinDate, checkinDue, recordCheckin,
   };
 });

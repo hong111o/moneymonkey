@@ -17,6 +17,7 @@ const SECTIONS = {
       platformField('Bank / platform', 'e.g. HSBC HK, Monzo'),
       { key: 'type', label: 'Type', type: 'select', options: ACCOUNT_TYPES },
       { key: 'balances', label: 'Balances', type: 'balances', required: true, span: true, default: () => [{ currency: base(), amount: null }], showRate: (v) => v.type === 'saver', help: 'One line per currency held in this account. For a saver, add each currency’s interest rate — interest is then estimated daily until you next update the balance.' },
+      { key: 'everyday', label: 'Everyday spending account (debit card)', type: 'checkbox', span: true, help: 'Spending you don’t record (e.g. debit card) is worked out from this balance at each check-in: what it should be from everything recorded, minus what you type.' },
       { key: 'note', label: 'Note' },
     ],
     editValues: (item) => ({ ...item, balances: Calc.accountBalances(item).map((b) => ({ ...b })) }),
@@ -33,7 +34,12 @@ const SECTIONS = {
         if (unchanged) {
           if (o.asOf) line.asOf = o.asOf;
           if (o.carry) line.carry = o.carry;
-        } else if (line.rate) line.asOf = t;
+          if (o.checked) line.checked = o.checked;
+        } else {
+          if (line.rate) line.asOf = t;
+          // A balance typed here is a fresh starting point for working out everyday spending.
+          if (o) line.checked = t;
+        }
         return line;
       });
       delete item.currency;

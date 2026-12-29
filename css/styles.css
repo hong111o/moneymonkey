@@ -1098,3 +1098,11 @@ table.data td.actions:has(.lock-btn) { display: flex !important; align-items: ce
 .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .chip { flex: 1 1 0; min-width: 48px; min-height: 36px; padding: 6px 8px; border: 1px solid var(--border); border-radius: 999px; background: transparent; color: var(--text-2); font: inherit; font-size: 0.9rem; cursor: pointer; }
 .chip[aria-pressed="true"] { background: var(--text); color: var(--surface); border-color: var(--text); font-weight: 600; }
+/* Check-in: everyday spending worked out from an account's balance. */
+.ci-ev { margin: 4px 0 10px; padding: 10px 12px; border-radius: 10px; background: var(--surface-2); display: grid; gap: 6px; font-size: 0.9rem; }
+.ci-ev:empty { display: none; }
+.ci-ev .ci-ev-row { display: flex; flex-direction: row; align-items: center; gap: 10px; margin: 0; }
+.ci-ev .ci-ev-row .grow { flex: 1; min-width: 0; }
+.ci-ev .ci-ev-row input { flex: 0 0 7.5em; width: 7.5em; text-align: right; }
+label.check.with-help { align-items: flex-start; }
+label.check.with-help small { display: block; margin-top: 4px; font-weight: 400; }

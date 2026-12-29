@@ -803,3 +803,50 @@ test('selling: All / ½ / ⅓ / ¼ / Custom fill the shares, and the title and b
   assert.deepEqual(errors, []);
   await ctx.close();
 });
+
+test('everyday account: the check-in works out unrecorded spending from its balance and Month detail shows it', { skip: skip() }, async () => {
+  const { page, ctx, errors, go } = await demo();
+  const id = await page.evaluate(() => {
+    const t = todayISO();
+    const a = state.accounts.find((x) => x.name === 'Current account');
+    a.everyday = true;
+    const line = Calc.accountBalances(a).find((l) => l.currency === 'GBP');
+    line.amount = 1500;
+    line.checked = Calc.toISO(Calc.addDays(Calc.parseDate(t), -10));
+    for (const c of state.cashflows) if (c.accountId === a.id || c.toAccountId === a.id) c.active = false;
+    for (const d of state.deposits) if (d.payFromAccountId === a.id) d.payFromAccountId = '';
+    for (const c of state.cards) if (c.payFromAccountId === a.id) c.payFromAccountId = '';
+    const d = Calc.toISO(Calc.addDays(Calc.parseDate(t), -5));
+    state.cashflows.push({ id: 'sal-uk', name: 'UK salary', kind: 'income', amount: 3000, currency: 'GBP', frequency: 'monthly', nextDate: d, active: true, accountId: a.id, trackFrom: line.checked, _mt: Date.now() });
+    state.cashflows.push({ id: 'rent-uk', name: 'UK rent', kind: 'expense', amount: 1200, currency: 'GBP', frequency: 'monthly', nextDate: d, active: true, accountId: a.id, trackFrom: line.checked, _mt: Date.now() });
+    commit();
+    return a.id;
+  });
+  await page.evaluate(() => openCheckin());
+  await page.waitForTimeout(200);
+  const box = `dialog .ci-acct[data-id="${id}"]`;
+  assert.match(await page.textContent(`${box} .ci-ev`), /Type the balance/);
+  await page.fill(`${box} input[data-cur=GBP]`, '1350');
+  await page.waitForTimeout(150);
+  assert.match(await page.textContent(`${box} .ci-ev`), /Should be £3,300\.00/);
+  assert.equal(await page.inputValue(`${box} .ci-ev-amt`), '1950'); // 1500 + 3000 − 1200 − 1350
+  // Unticking the rent (not gone through yet) changes what's expected.
+  await page.uncheck('dialog input[data-pay-key^="cf:rent-uk"]');
+  await page.waitForTimeout(150);
+  assert.equal(await page.inputValue(`${box} .ci-ev-amt`), '3150');
+  await page.check('dialog input[data-pay-key^="cf:rent-uk"]');
+  await page.fill(`${box} .ci-ev-amt`, '1800'); // part of it was something else
+  await page.click('dialog [data-ci=save]');
+  await page.waitForTimeout(300);
+  const ev = await page.evaluate(() => state.everyday);
+  assert.equal(Math.round(ev.reduce((t, e) => t + e.amount, 0) * 100) / 100, 1800);
+  assert.ok(ev.every((e) => e.accountId === id && e.currency === 'GBP'));
+  const m = await page.evaluate(() => { const f = monthFigures({ withCurrent: true }).find((x) => x.month === todayISO().slice(0, 7)); return f.everyday; });
+  assert.ok(m > 0, 'this month counts it');
+  await go('#cashflows');
+  await page.evaluate(() => { cfTab = 'months'; cfMonth = todayISO().slice(0, 7); render(); });
+  await page.waitForTimeout(300);
+  assert.match(await page.textContent('main'), /Everyday spending/i);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});

@@ -190,7 +190,7 @@ function openCheckin(prefill) {
       <div class="ci-name"><strong>${esc(a.name)}</strong>${a.platform ? ` <span class="sub">· ${esc(a.platform)}</span>` : ''}</div>
       ${lines.map((b) => {
         const v = round2(Calc.balanceValue(b, t).value);
-        return `<label class="ci-line"><span class="cur-tag">${esc(b.currency)}</span>${pmWrap(`<input type="number" step="any" inputmode="decimal" data-cur="${esc(b.currency)}" data-orig="${v}" value="${v}" aria-label="${esc(a.name)} ${esc(b.currency)} balance">`)}${+b.rate ? `<span class="sub">incl. est. interest</span>` : ''}</label>`;
+        return `<label class="ci-line"><span class="cur-tag">${esc(b.currency)}</span>${pmWrap(`<input type="number" step="any" inputmode="decimal" data-cur="${esc(b.currency)}" data-orig="${v}" value="${v}" aria-label="${esc(a.name)} ${esc(b.currency)} balance">`)}${+b.rate ? `<span class="sub">incl. est. interest</span>` : ''}</label>${a.everyday ? `<div class="ci-ev" data-ev-cur="${esc(b.currency)}" aria-live="polite"></div>` : ''}`;
       }).join('') || '<p class="sub">No balances yet — tap the account later to add some.</p>'}
     </div>`;
   }).join('');
@@ -223,7 +223,7 @@ function openCheckin(prefill) {
     const box = dialog();
     for (let i = 0; i < prefill.cards; i++) $('.ci-spend-rows', box).insertAdjacentHTML('beforeend', spendRow());
     for (let i = 0; i < prefill.extras; i++) $('.ci-extras', box).insertAdjacentHTML('beforeend', extraRow());
-    [...box.querySelectorAll('.modal-body input, .modal-body select')].forEach((el, i) => {
+    [...box.querySelectorAll('.modal-body input:not(.ci-ev-amt), .modal-body select')].forEach((el, i) => {
       if (i >= prefill.values.length) return;
       if (el.type === 'checkbox') el.checked = prefill.values[i];
       else el.value = prefill.values[i];
@@ -264,8 +264,19 @@ function openCheckin(prefill) {
     const typed = {
       cards: box.querySelectorAll('.ci-spend').length - (state.cards.length ? 0 : 1),
       extras: box.querySelectorAll('.ci-extra').length - 1,
-      values: [...box.querySelectorAll('.modal-body input, .modal-body select')].map((el) => (el.type === 'checkbox' ? el.checked : el.value)),
+      values: [...box.querySelectorAll('.modal-body input:not(.ci-ev-amt), .modal-body select')].map((el) => (el.type === 'checkbox' ? el.checked : el.value)),
     };
+    // Everyday spending: worked out before anything changes (the expected balance uses the
+    // balances and payments as they are now).
+    const everyday = [];
+    for (const el of box.querySelectorAll('.ci-ev')) {
+      const acct = state.accounts.find((a) => a.id === el.closest('.ci-acct').dataset.id);
+      const cur = el.dataset.evCur;
+      const r = acct && everydayCalc(box, acct, cur, t);
+      const amtEl = el.querySelector('.ci-ev-amt');
+      const amt = amtEl ? +amtEl.value : 0;
+      if (r && r.changed && amtEl && amt > 0.005) everyday.push({ acct, cur, amt: round2(amt), from: r.from });
+    }
     let changed = 0;
     for (const el of box.querySelectorAll('.ci-acct')) {
       const acct = state.accounts.find((a) => a.id === el.dataset.id);
@@ -275,6 +286,7 @@ function openCheckin(prefill) {
         if (input.value === '' || Math.abs(+input.value - +input.dataset.orig) < 0.005) continue;
         const line = Calc.accountBalances(acct).find((x) => x.currency === input.dataset.cur);
         line.amount = round2(+input.value);
+        line.checked = t;
         delete line.carry;
         if (+line.rate) line.asOf = t;
         touched = true;
@@ -298,6 +310,13 @@ function openCheckin(prefill) {
       state.cards.push(card);
       state.spending.push({ id: uid(), cardId: card.id, month: lm, platform: card.name, amount: +c.amount, currency: c.currency, note: '', _mt: now });
     }
+    if (everyday.length && !Array.isArray(state.everyday)) state.everyday = [];
+    for (const x of everyday) {
+      for (const part of Calc.splitByMonth(x.from, t, x.amt)) {
+        if (!(part.amount > 0)) continue;
+        state.everyday.push({ id: uid(), accountId: x.acct.id, accountName: x.acct.name, currency: x.cur, amount: part.amount, month: part.month, from: x.from || t, to: t, _mt: now });
+      }
+    }
     // Ticked payments are already in the balances: mark them done without changing anything.
     let handled = 0;
     for (const cb of box.querySelectorAll('input[data-pay-key]')) {
@@ -313,10 +332,99 @@ function openCheckin(prefill) {
     Calc.recordCheckin(state, t, false, now);
     dialog().close();
     commit();
-    const parts = [`${plural(changed, 'balance')} updated`, known.length + cards.length ? `${plural(known.length + cards.length, 'card statement')} recorded` : '', handled ? `${plural(handled, 'payment')} marked done` : '', extras.length ? `${plural(extras.length, 'extra')} added` : ''].filter(Boolean);
+    const parts = [`${plural(changed, 'balance')} updated`, known.length + cards.length ? `${plural(known.length + cards.length, 'card statement')} recorded` : '', handled ? `${plural(handled, 'payment')} marked done` : '', extras.length ? `${plural(extras.length, 'extra')} added` : '', ...everyday.map((x) => `everyday spending ${money(x.amt, x.cur)} from ${x.acct.name}`)].filter(Boolean);
     undoToast(`Check-in saved — ${parts.join(', ')}`, () => { restoreSnapshot(snap); openCheckin(typed); });
   });
   fill();
+  const body = $('.modal-body', dialog());
+  body.addEventListener('input', (e) => {
+    if (e.target.classList.contains('ci-ev-amt')) e.target.dataset.edited = '1';
+    else paintEveryday(body, t);
+  });
+  body.addEventListener('change', (e) => { if (!e.target.closest('.ci-ev-amt')) paintEveryday(body, t); });
+  paintEveryday(body, t);
+}
+
+// ---------------------------------------------------------------- everyday spending
+
+// Where an everyday account's spending is counted from: the last time its balance was typed in
+// (a check-in or its form), else the last check-in.
+function everydayFrom(acct, line, t) {
+  const prev = state.activity.filter((e) => e.kind === 'checkin' && !e.skipped && e.date < t).map((e) => e.date).sort().pop();
+  return [line && line.checked, prev].filter((d) => d && d < t).sort().pop() || null;
+}
+
+// What an everyday account's line in the check-in works out: the balance it should have from
+// everything recorded (plus the ticked payments the typed balance already includes), and the
+// difference from what was typed. Positive = spending nobody recorded.
+function everydayCalc(box, acct, cur, t) {
+  const input = box.querySelector(`.ci-acct[data-id="${CSS.escape(acct.id)}"] input[data-cur="${CSS.escape(cur)}"]`);
+  if (!input) return null;
+  const orig = +input.dataset.orig;
+  const changed = input.value !== '' && Math.abs(+input.value - orig) >= 0.005;
+  const keys = new Set([...box.querySelectorAll('input[data-pay-key]')].filter((c) => c.checked).map((c) => c.dataset.payKey));
+  const ticked = Calc.pendingPayments(state, t).filter((p) => keys.has(p.key));
+  const { expected, parts } = Calc.expectedBalance(state, acct, cur, orig, ticked);
+  const line = Calc.accountBalances(acct).find((b) => b.currency === cur);
+  return { changed, orig, typed: +input.value, expected, parts, gap: round2(expected - +input.value), from: everydayFrom(acct, line, t) };
+}
+
+function paintEveryday(box, t) {
+  for (const el of box.querySelectorAll('.ci-ev')) {
+    const acct = state.accounts.find((a) => a.id === el.closest('.ci-acct').dataset.id);
+    const cur = el.dataset.evCur;
+    const r = acct && everydayCalc(box, acct, cur, t);
+    if (!r) continue;
+    const since = r.from ? `since ${fmtDate(r.from)}` : 'this month';
+    let html;
+    if (!r.changed) html = `<span class="sub">Type the balance from your bank app to work out everyday spending ${since}.</span>`;
+    else if (r.gap >= 0.5) {
+      const recorded = r.parts.length ? ` (${money(r.orig, cur)} now in the app${r.parts.map((p) => `, ${p.amount >= 0 ? '+' : '−'}${money(Math.abs(p.amount), cur)} ${esc(p.name)}`).join('')})` : '';
+      const old = el.querySelector('.ci-ev-amt');
+      // Keep an amount the person changed; otherwise follow the balance typed.
+      const amt = old && old.dataset.edited ? old.value : r.gap;
+      html = `<div class="ci-ev-calc"><span>Should be <strong>${money(r.expected, cur)}</strong> from what’s recorded${recorded}. You have ${money(r.typed, cur)}.</span></div>
+        <label class="ci-ev-row"><span class="grow">Not explained — <strong>everyday spending</strong> ${since}</span><input class="ci-ev-amt" type="number" step="any" inputmode="decimal" value="${esc(amt)}" ${old && old.dataset.edited ? 'data-edited="1"' : ''} aria-label="Everyday spending from ${esc(acct.name)} in ${esc(cur)}"></label>
+        <span class="sub">Lower it if part of it was a transfer, or a cost you’ve recorded elsewhere (e.g. a one-off below).</span>`;
+    } else if (r.gap <= -0.5) html = `<span class="sub">${money(-r.gap, cur)} more than recorded (e.g. a refund or money from a friend) — not counted as spending. If it was income, add it under Extra income below.</span>`;
+    else html = '<span class="sub">Matches everything recorded — no everyday spending.</span>';
+    const focused = el.contains(document.activeElement) && document.activeElement.classList.contains('ci-ev-amt');
+    if (!focused) el.innerHTML = html;
+  }
+}
+
+// Change or delete the everyday spending counted for an account in a month.
+function openEverydayEdit(ids) {
+  const list = (state.everyday || []).filter((e) => ids.includes(e.id));
+  if (!list.length) return toast('That’s no longer here.');
+  const cur = list[0].currency;
+  const total = round2(list.reduce((t, e) => t + (+e.amount || 0), 0));
+  const acct = state.accounts.find((a) => a.id === list[0].accountId);
+  openForm({
+    title: `Everyday spending · ${fmtMonth(list[0].month)}`,
+    intro: `Worked out from ${esc(acct ? acct.name : list[0].accountName || 'the account')}’s balance at the check-in: what it should have been from everything recorded, minus what you typed. Change it if part of it was something else.`,
+    fields: [{ key: 'amount', label: `Amount (${cur})`, type: 'number', required: true }],
+    values: { amount: total },
+    submitLabel: 'Save',
+    onSave: (v) => {
+      if (!(+v.amount >= 0)) return 'Enter an amount (0 or more).';
+      const now = Date.now();
+      let left = round2(+v.amount);
+      list.forEach((e, i) => { const a = i === list.length - 1 ? left : round2(total ? (+e.amount / total) * +v.amount : +v.amount / list.length); left = round2(left - a); e.amount = a; e._mt = now; });
+      commit();
+      return null;
+    },
+    onDelete: () => {
+      if (!confirm('Delete this everyday spending? The account’s balance doesn’t change.')) return false;
+      const snap = JSON.stringify(state);
+      const now = Date.now();
+      state.everyday = state.everyday.filter((e) => !ids.includes(e.id));
+      for (const id of ids) state.deleted = { ...(state.deleted || {}), [id]: now };
+      commit();
+      setTimeout(() => undoToast('Everyday spending deleted', () => { restoreSnapshot(snap); toast('Delete undone'); }));
+      return true;
+    },
+  });
 }
 
 // Pops up the confirm box / check-in at most once a day on this device.
