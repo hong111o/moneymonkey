@@ -1103,3 +1103,55 @@ test('editing a trade can move its cash to another account', () => {
   assert.equal(state.accounts[2].balances[0].amount, 0);
   assert.equal(state.trades[0].accountId, null);
 });
+
+test('mergeAccounts: balances added, links and history moved, transfers between them stop', () => {
+  const state = {
+    accounts: [
+      { id: 'a', name: 'Old HSBC', everyday: true, balances: [{ currency: 'HKD', amount: 1000 }, { currency: 'USD', amount: 50 }] },
+      { id: 'b', name: 'HSBC One', balances: [{ currency: 'HKD', amount: 500 }] },
+    ],
+    cashflows: [
+      { id: 'sal', name: 'Salary', accountId: 'a', active: true },
+      { id: 'mv', name: 'Move', accountId: 'b', toAccountId: 'a', active: true },
+    ],
+    cards: [{ id: 'c', payFromAccountId: 'a' }],
+    deposits: [{ id: 'd', accountId: 'a', payoutAccountId: 'a' }],
+    activity: [{ id: 'x', kind: 'transfer', accountId: 'a', accountName: 'Old HSBC', toAccountId: 'b', toAccountName: 'HSBC One' }],
+    trades: [{ id: 't', accountId: 'a', accountName: 'Old HSBC' }],
+    everyday: [], deleted: {},
+  };
+  const r = C.mergeAccounts(state, 'a', 'b', '2026-12-29', 9);
+  assert.equal(state.accounts.length, 1);
+  assert.deepEqual(state.accounts[0].balances.map((b) => [b.currency, b.amount]), [['HKD', 1500], ['USD', 50]]);
+  assert.equal(state.accounts[0].everyday, true);
+  assert.equal(state.cashflows[0].accountId, 'b');
+  assert.equal(state.cashflows[1].active, false);
+  assert.deepEqual(r.ended, ['Move']);
+  assert.equal(state.cards[0].payFromAccountId, 'b');
+  assert.deepEqual([state.deposits[0].accountId, state.deposits[0].payoutAccountId], ['b', 'b']);
+  assert.deepEqual([state.activity[0].accountName, state.trades[0].accountId, state.trades[0].accountName], ['Old HSBC', 'b', 'Old HSBC']);
+  assert.equal(state.deleted.a, 9);
+  assert.deepEqual([r.links, r.history], [4, 2]);
+  assert.throws(() => C.mergeAccounts(state, 'b', 'b', '2026-12-29', 10));
+});
+
+test('tradeInsight: buy lot vs today (after a split), sale if kept, dividend yield on cost', () => {
+  const state = {
+    stocks: [{ id: 'h', symbol: 'X', currency: 'USD', quantity: 30, avgCost: 50, lastPrice: 60 }],
+    trades: [
+      { id: 'b', side: 'buy', section: 'stocks', holdingId: 'h', date: '2026-01-10', quantity: 10, price: 100, fee: 0, total: 1000, currency: 'USD', _mt: 1 },
+      { id: 'd', side: 'dividend', section: 'stocks', holdingId: 'h', date: '2026-03-01', amount: 20, currency: 'USD', before: { quantity: 10, avgCost: 100 }, _mt: 2 },
+      { id: 's', side: 'split', section: 'stocks', holdingId: 'h', date: '2026-04-01', ratio: 2, _mt: 3 },
+      { id: 'd2', side: 'dividend', section: 'stocks', holdingId: 'h', date: '2026-09-01', amount: 30, currency: 'USD', before: { quantity: 20, avgCost: 50 }, _mt: 4 },
+      { id: 'x', side: 'sell', section: 'stocks', holdingId: 'h', date: '2026-10-01', quantity: 5, price: 70, fee: 0, total: 350, currency: 'USD', _mt: 5 },
+    ],
+  };
+  const b = C.tradeInsight(state, 'b');
+  assert.deepEqual([b.sharesNow, b.priceThen, b.valueNow, b.diff, b.pct], [20, 50, 1200, 200, 0.2]);
+  const x = C.tradeInsight(state, 'x');
+  assert.deepEqual([x.adj, x.valueNow, x.diff], [1, 300, -50]); // selling at 70 avoided a 50 drop
+  const d2 = C.tradeInsight(state, 'd2');
+  assert.equal(d2.yieldOnCost, 0.03);
+  assert.deepEqual([d2.yearCount, d2.yearAmount, d2.yearYield], [2, 50, 0.05]);
+  assert.equal(C.tradeInsight(state, 'nope'), null);
+});

@@ -10,6 +10,8 @@ const SECTIONS = {
   accounts: {
     title: 'Cash & Bank',
     singular: 'account',
+    // Merge sits next to Delete, as it also removes this account.
+    formButtons: (a) => (state.accounts.length > 1 ? [{ label: 'Merge', onClick: () => { setTimeout(() => openMergeAccount(a.id)); } }] : []),
     intro: 'Your bank accounts, e-wallets and cash. Each account can hold cash in several currencies and fixed deposits. Tap an account to see everything in it.',
     rowAction: 'open-account',
     fields: [

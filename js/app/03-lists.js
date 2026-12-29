@@ -281,7 +281,7 @@ function renderAccount(id) {
   return `<a class="back" href="#accounts">‹ Cash &amp; Bank</a>
     <div class="page-head">
       <div><h1 class="keep-case">${esc(a.name)}</h1><p class="sub">${meta}</p></div>
-      <div class="row-actions"><button class="btn" data-action="transfer" data-account="${esc(a.id)}">Transfer / exchange</button><button class="btn" data-action="edit" data-sec="accounts" data-id="${esc(a.id)}">Edit account</button></div>
+      <div class="row-actions"><button class="btn" data-action="transfer" data-account="${esc(a.id)}">Transfer / exchange</button><button class="btn" data-action="edit" data-sec="accounts" data-id="${esc(a.id)}">Edit account</button>${state.accounts.length > 1 ? `<button class="btn" data-action="merge-account" data-id="${esc(a.id)}">Merge into…</button>` : ''}</div>
     </div>
     <section class="tiles">
       ${tile(`Total (${esc(base())})`, money(cash + fd))}
@@ -514,7 +514,8 @@ document.addEventListener('change', (e) => {
 
 // Every buy, sell, dividend and split of a section, newest first — also for holdings that were
 // sold out or deleted. Filter by platform; the latest 20 show until "Show all".
-const tradeView = { platform: {}, all: {}, side: {} };
+// History starts locked each time the app opens: no Edit buttons until unlocked.
+const tradeView = { platform: {}, all: {}, side: {}, month: {}, unlocked: {} };
 function sectionTrades(key) {
   const ids = new Set((state[key] || []).map((h) => h.id));
   return (state.trades || []).filter((t) => (t.section ? t.section === key : ids.has(t.holdingId)))
@@ -529,7 +530,10 @@ function renderHistoryPage(key) {
   const platforms = [...new Set(all.map((t) => t.platform || ''))].sort();
   const pf = tradeView.platform[key];
   const side = tradeView.side[key] || '';
-  const list = all.filter((t) => (pf == null || (t.platform || '') === pf) && (!side || t.side === side));
+  const months = [...new Set(all.map((t) => (t.date || '').slice(0, 7)).filter(Boolean))].sort().reverse();
+  const month = months.includes(tradeView.month[key]) ? tradeView.month[key] : '';
+  const open = !!tradeView.unlocked[key];
+  const list = all.filter((t) => (pf == null || (t.platform || '') === pf) && (!side || t.side === side) && (!month || (t.date || '').startsWith(month)));
   const shown = tradeView.all[key] ? list : list.slice(0, 50);
   const held = new Set((state[key] || []).map((h) => h.id));
   const sideLabel = { buy: 'Buy', sell: 'Sell', dividend: 'Dividend', split: 'Split' };
@@ -545,16 +549,29 @@ function renderHistoryPage(key) {
   const rows = shown.map((t) => {
     const m = (t.date || '').slice(0, 7);
     const head = m !== lastMonth ? `<li class="hist-month-head">${esc(fmtMonth((lastMonth = m)))}</li>` : '';
-    return `${head}<li class="clickable" data-action="trade-edit" data-id="${esc(t.id)}" tabindex="0" title="Change or delete"><span class="ev-date">${fmtDate(t.date)}</span><span class="ev-label"><span class="badge ${t.side === 'sell' ? 'kind-income' : t.side === 'buy' ? 'kind-expense' : ''}">${sideLabel[t.side] || t.side}</span> ${activityText({ ...t, kind: 'trade' })}<span class="sub">${esc(t.platform || 'No platform')}${held.has(t.holdingId) ? '' : ' · no longer held'}</span></span><button type="button" class="btn small trade-edit-btn" data-action="trade-edit" data-id="${esc(t.id)}" aria-label="Edit this ${esc(sideLabel[t.side] || 'trade').toLowerCase()}">Edit</button></li>`;
+    const label = `<span class="ev-date">${fmtDate(t.date)}</span><span class="ev-label"><span class="badge ${t.side === 'sell' ? 'kind-income' : t.side === 'buy' ? 'kind-expense' : ''}">${sideLabel[t.side] || t.side}</span> ${activityText({ ...t, kind: 'trade' })}<span class="sub">${esc(t.platform || 'No platform')}${held.has(t.holdingId) ? '' : ' · no longer held'}</span></span>`;
+    if (!open) return `${head}<li class="clickable" data-action="trade-view" data-id="${esc(t.id)}" tabindex="0" title="See how it’s doing">${label}<span class="chev" aria-hidden="true">›</span></li>`;
+    return `${head}<li class="clickable" data-action="trade-edit" data-id="${esc(t.id)}" tabindex="0" title="Change or delete">${label}<button type="button" class="btn small trade-edit-btn" data-action="trade-edit" data-id="${esc(t.id)}" aria-label="Edit this ${esc(sideLabel[t.side] || 'trade').toLowerCase()}">Edit</button></li>`;
   }).join('');
   const sel = (attr, opts, cur, label) => `<select class="filter" ${attr} aria-label="${label}">${opts.map(([v, l]) => `<option value="${esc(v)}" ${cur === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>`;
   return `${back}
-    <div class="page-head"><div><h1>${title} history</h1><p class="sub intro">Every buy, sell, dividend and split — including holdings you’ve sold out of or deleted. Tap one to change or delete it.</p></div>
+    <div class="page-head"><div><h1>${title} history</h1><p class="sub intro">Every buy, sell, dividend and split — including holdings you’ve sold out of or deleted. ${open ? 'Tap one to change or delete it; lock again when done.' : 'Tap one to see how it’s done since. Unlock (🔒) to change or delete one.'}</p></div>
       <div class="row-actions">
+        <button type="button" class="btn icon-only lock-btn${open ? '' : ' on'}" data-trade-lock="${key}" aria-pressed="${!open}" title="${open ? 'Unlocked: trades can be edited. Tap to lock.' : 'Locked: view only. Tap to unlock and edit.'}" aria-label="${open ? 'Lock' : 'Unlock'} trade editing">${icon(open ? 'unlock' : 'lock')}</button>
         ${platforms.length > 1 ? sel(`data-trade-platform="${key}"`, [['__all', 'All platforms'], ...platforms.map((p) => [p, p || 'No platform'])], pf == null ? '__all' : pf, 'Platform') : ''}
         ${sel(`data-trade-side="${key}"`, [['', 'All types'], ['buy', 'Buys'], ['sell', 'Sells'], ['dividend', 'Dividends'], ['split', 'Splits']], side, 'Type')}
-        <button class="btn primary" data-action="trade-buy" data-sec="${key}">Buy / sell</button>
       </div></div>
+    ${months.length ? (() => {
+      // ‹ older · month · newer ›, like Cash Flow's Months. Past the newest month: all months.
+      const i = months.indexOf(month);
+      const older = month ? months[i + 1] : months[0];
+      const newer = month ? (i > 0 ? months[i - 1] : '') : null;
+      return `<div class="m-switch">
+        <button class="btn icon-only" data-trade-month-step="${key}" data-month="${older || ''}" ${older ? '' : 'disabled'} aria-label="Earlier month">‹</button>
+        ${sel(`data-trade-month="${key}"`, [['', 'All months'], ...months.map((m) => [m, fmtMonth(m)])], month, 'Month').replace('class="filter"', 'class="range-select"')}
+        <button class="btn icon-only" data-trade-month-step="${key}" data-month="${newer || ''}" ${newer == null ? 'disabled' : ''} aria-label="${newer ? 'Later month' : 'All months'}">›</button>
+      </div>`;
+    })() : ''}
     ${all.length ? `<section class="tiles">
       ${tile('Bought', money(tot.buy, base(), 0), plural(list.filter((t) => t.side === 'buy').length, 'buy'))}
       ${tile('Sold', money(tot.sell, base(), 0), plural(list.filter((t) => t.side === 'sell').length, 'sale'))}
@@ -563,7 +580,7 @@ function renderHistoryPage(key) {
     </section>
     <div class="card"><ul class="events trade-history">${rows || '<li class="sub">Nothing matches these filters.</li>'}</ul>
       ${list.length > 50 ? `<button class="btn small ghost" data-trade-all="${key}">${tradeView.all[key] ? 'Show fewer' : `Show all ${list.length}`}</button>` : ''}</div>`
-    : '<div class="card empty">No trades yet. Use Buy / sell to record one.</div>'}`;
+    : `<div class="card empty">No trades yet. Record one with Buy / sell on <a href="#${key}">${title}</a>.</div>`}`;
 }
 document.addEventListener('change', (e) => {
   const t = e.target.closest('[data-trade-side]');
@@ -576,6 +593,26 @@ document.addEventListener('change', (e) => {
   if (!sel) return;
   tradeView.platform[sel.dataset.tradePlatform] = sel.value === '__all' ? null : sel.value;
   render();
+});
+document.addEventListener('change', (e) => {
+  const sel = e.target.closest('[data-trade-month]');
+  if (!sel) return;
+  tradeView.month[sel.dataset.tradeMonth] = sel.value;
+  render();
+});
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-trade-month-step]');
+  if (!b || b.disabled) return;
+  tradeView.month[b.dataset.tradeMonthStep] = b.dataset.month;
+  render();
+});
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-trade-lock]');
+  if (!b) return;
+  const k = b.dataset.tradeLock;
+  tradeView.unlocked[k] = !tradeView.unlocked[k];
+  render();
+  toast(tradeView.unlocked[k] ? 'Unlocked — tap Edit on a trade to change it' : 'Locked — view only');
 });
 document.addEventListener('click', (e) => {
   const b = e.target.closest('[data-trade-all]');

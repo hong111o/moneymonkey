@@ -750,6 +750,7 @@ test('a trade with a wrong price can be changed or deleted from History', { skip
   await page.click('dialog button[type=submit]');
   await page.waitForTimeout(300);
   await go('#history/stocks');
+  await page.click('[data-trade-lock="stocks"]');
   await page.click('.trade-history li.clickable >> nth=0');
   await page.waitForTimeout(200);
   assert.match(await page.textContent('dialog h2'), /Buy AAPL/);
@@ -854,6 +855,7 @@ test('everyday account: the check-in works out unrecorded spending from its bala
 test('History: Edit button moves a sale’s cash to the right account', { skip: skip() }, async () => {
   const { page, ctx, errors, go } = await demo();
   await go('#history/stocks');
+  await page.click('[data-trade-lock="stocks"]');
   const ids = await page.evaluate(() => ({ futu: state.accounts.find((a) => a.name === 'Futu cash').id, hsbc: state.accounts.find((a) => Calc.accountBalances(a).some((b) => b.currency === 'USD') && a.name !== 'Futu cash').id }));
   const before = await page.evaluate((x) => ({ futu: Calc.accountBalances(state.accounts.find((a) => a.id === x.futu)).find((b) => b.currency === 'USD').amount, other: (Calc.accountBalances(state.accounts.find((a) => a.id === x.hsbc)).find((b) => b.currency === 'USD') || { amount: 0 }).amount }), ids);
   await page.click('.trade-history li:has-text("Sold") .trade-edit-btn');
@@ -889,6 +891,75 @@ test('Cash Flow form: the property-rent question only shows for income that coul
   await page.fill('dialog [name=amount]', String(rent));
   await page.waitForTimeout(100);
   assert.equal(await shown(), true, 'same amount as a property’s rent');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('Merge into…: one account into another, balances added, links moved, undo puts it back', { skip: skip() }, async () => {
+  const { page, ctx, errors, go } = await demo();
+  const ids = await page.evaluate(() => { const n = (x) => state.accounts.find((a) => a.name === x).id; return { from: n('Futu cash'), into: n('HSBC One') }; });
+  const bal = (id, c) => page.evaluate(([id, c]) => { const a = state.accounts.find((x) => x.id === id); return a ? Calc.accountBalances(a).find((b) => b.currency === c).amount : null; }, [id, c]);
+  const hkdBefore = await bal(ids.into, 'HKD');
+  const fromHkd = await bal(ids.from, 'HKD');
+  const linked = await page.evaluate((id) => state.trades.filter((t) => t.accountId === id).length, ids.from);
+  await go(`#account/${ids.from}`);
+  await page.click('[data-action=merge-account]');
+  await page.selectOption('dialog [name=intoId]', ids.into);
+  await page.waitForTimeout(150);
+  assert.match(await page.textContent('dialog .form-preview'), /is then deleted/);
+  await page.click('dialog button[type=submit]');
+  await page.waitForTimeout(400);
+  assert.equal(await bal(ids.into, 'HKD'), Math.round((hkdBefore + fromHkd) * 100) / 100);
+  assert.equal(await bal(ids.from, 'HKD'), null);
+  assert.equal(await page.evaluate((id) => state.trades.filter((t) => t.accountId === id).length, ids.into) >= linked, true);
+  assert.match(page.url(), new RegExp(`#account/${ids.into}`));
+  await page.click('#toasts .toast-undo button');
+  await page.waitForTimeout(300);
+  assert.equal(await bal(ids.from, 'HKD'), fromHkd);
+  assert.equal(await bal(ids.into, 'HKD'), hkdBefore);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('Edit account: Merge button opens the merge window', { skip: skip() }, async () => {
+  const { page, ctx, errors } = await demo();
+  await page.evaluate(() => editItem('accounts', state.accounts.find((x) => x.name === 'Futu cash').id));
+  await page.click('dialog footer >> text=Merge');
+  await page.waitForTimeout(200);
+  assert.ok(await page.isVisible('dialog [name=intoId]'));
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('Stocks history: month filter, and Edit only after unlocking', { skip: skip() }, async () => {
+  const { page, ctx, errors, go } = await demo();
+  await go('#history/stocks');
+  assert.equal(await page.locator('.trade-edit-btn').count(), 0, 'locked: no Edit buttons');
+  // Locked: tapping a trade shows how it's done since, read-only.
+  await page.click('.trade-history li:has-text("Sold") >> nth=0');
+  await page.waitForTimeout(150);
+  assert.match(await page.textContent('dialog'), /Received[\s\S]*If you’d kept them/i);
+  assert.equal(await page.locator('dialog [name=price]').count(), 0, 'no form');
+  await page.click('dialog [data-close]');
+  // ‹ goes to the newest month, › from the newest back to all months.
+  await page.click('[data-trade-month-step="stocks"][aria-label="Earlier month"]');
+  await page.waitForTimeout(150);
+  assert.equal(await page.$$eval('.trade-history .hist-month-head', (h) => h.length), 1);
+  await page.click('[data-trade-month-step="stocks"][aria-label="All months"]');
+  await page.waitForTimeout(150);
+  assert.ok(await page.$$eval('.trade-history .hist-month-head', (h) => h.length) > 1);
+  const months = await page.$$eval('[data-trade-month="stocks"] option', (o) => o.map((x) => x.value));
+  assert.ok(months.length >= 3, 'All months + at least two months');
+  await page.selectOption('[data-trade-month="stocks"]', months[1]);
+  await page.waitForTimeout(150);
+  const heads = await page.$$eval('.trade-history .hist-month-head', (h) => h.map((x) => x.textContent));
+  assert.equal(heads.length, 1);
+  await page.click('[data-trade-lock="stocks"]');
+  await page.waitForTimeout(150);
+  assert.ok(await page.locator('.trade-edit-btn').count() > 0, 'unlocked: Edit buttons');
+  await page.click('.trade-edit-btn >> nth=0');
+  await page.waitForTimeout(150);
+  assert.ok(await page.isVisible('dialog [name=date]'));
   assert.deepEqual(errors, []);
   await ctx.close();
 });

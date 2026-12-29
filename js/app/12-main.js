@@ -51,6 +51,8 @@ document.addEventListener('click', (e) => {
     case 'extend-cf': return openExtend(b.dataset.id);
     case 'checkin': return openCheckin();
     case 'transfer': return openTransfer(b.dataset.account);
+    case 'merge-account': return openMergeAccount(b.dataset.id);
+    case 'trade-view': return openTradeView(b.dataset.id);
     case 'open-account': location.hash = `#account/${encodeURIComponent(id)}`; return;
     case 'open-platform': location.hash = `#platform/${encodeURIComponent(b.dataset.name)}`; return;
     case 'open-region': location.hash = `#region/${encodeURIComponent(b.dataset.name)}`; return;

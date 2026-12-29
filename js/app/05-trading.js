@@ -347,3 +347,48 @@ function openTradeEdit(id) {
     },
   });
 }
+
+// Read-only look at a past trade (History while locked): how it has done since.
+function openTradeView(id) {
+  const r = Calc.tradeInsight(state, id);
+  if (!r) return toast('That trade is no longer here.');
+  const t = r.trade, cur = r.currency;
+  const kind = t.section === 'crypto' ? 'coin' : 'share';
+  const pct = (x) => `${x >= 0 ? '+' : '−'}${Math.abs(x * 100).toFixed(1)}%`;
+  const updown = (x) => `<span class="${x >= 0 ? 'pos' : 'neg'}">${x >= 0 ? '▲' : '▼'} ${money(Math.abs(x), cur)}</span>`;
+  const row = (label, value) => `<li><span class="grow">${label}</span><span class="num">${value}</span></li>`;
+  const priceNote = r.price == null ? '' : `${money(r.price, cur)}${r.live ? '' : ' <span class="sub">(your price)</span>'}`;
+  const split = r.adj !== 1 ? `<p class="sub">Adjusted for later splits: ${num(t.quantity, 8)} then = ${num(r.sharesNow, 8)} ${kind}s now.</p>` : '';
+  const out = [];
+  let headline = '';
+  if (t.side === 'buy') {
+    out.push(row('Paid', `${money(t.total, cur)} <span class="sub">(${num(t.quantity, 8)} × ${money(t.price, cur)}${+t.fee ? ` + ${money(t.fee, cur)} fee` : ''})</span>`));
+    if (r.price != null) {
+      out.push(row(`Price now`, `${priceNote} <span class="sub">${pct(r.priceChange)} since</span>`));
+      out.push(row('Worth now', `<strong>${money(r.valueNow, cur)}</strong>`));
+      headline = `This buy is ${r.diff >= 0 ? 'up' : 'down'} ${updown(r.diff)}${r.pct != null ? ` (${pct(r.pct)})` : ''}.`;
+    } else headline = 'No price now — this holding isn’t held any more.';
+    const soldSince = (state.trades || []).some((x) => x.side === 'sell' && x.holdingId === t.holdingId && (x.date > t.date || (x.date === t.date && (x._mt || 0) > (t._mt || 0))));
+    if (soldSince && r.price != null) headline += ' <span class="sub">Some were sold later; this is the whole buy at today’s price.</span>';
+  } else if (t.side === 'sell') {
+    out.push(row('Received', `${money(t.total, cur)} <span class="sub">(${num(t.quantity, 8)} × ${money(t.price, cur)}${+t.fee ? ` − ${money(t.fee, cur)} fee` : ''})</span>`));
+    if (t.realised != null) out.push(row('Profit on the sale', signed(t.realised, cur)));
+    if (r.price != null) {
+      out.push(row('Price now', `${priceNote} <span class="sub">${pct(r.priceChange)} since</span>`));
+      out.push(row('If you’d kept them', `<strong>${money(r.valueNow, cur)}</strong>`));
+      headline = r.diff > 0 ? `Sold early: they’d be worth ${updown(r.diff)} more now.` : r.diff < 0 ? `Good timing: selling avoided a ${updown(r.diff)} drop.` : 'Same price as when you sold.';
+    } else headline = 'No price now — you no longer hold it, so there’s nothing to compare with.';
+  } else if (t.side === 'dividend') {
+    out.push(row('Received', money(t.amount, cur)));
+    if (r.costThen) out.push(row('What you’d paid for those shares', money(r.costThen, cur)));
+    if (r.yieldOnCost != null) headline = `This payment was <strong>${(r.yieldOnCost * 100).toFixed(2)}%</strong> of what you paid.`;
+    if (r.yearYield != null && r.yearCount > 1) out.push(row(`12 months to ${fmtDate(t.date)} (${plural(r.yearCount, 'payment')})`, `${money(r.yearAmount, cur)} · <strong>${(r.yearYield * 100).toFixed(2)}%</strong> on cost`));
+    if (r.yieldOnCost == null) headline = 'No cost recorded before this dividend, so no yield to show.';
+  } else {
+    headline = `Split: each ${kind} became ${num(t.ratio, 8)}.`;
+  }
+  const holding = r.held ? `<a class="btn small" href="#${t.section}" data-close>Open ${esc(t.section === 'crypto' ? 'Crypto' : 'Stocks & ETFs')}</a>` : '';
+  openSheet(`${{ buy: 'Buy', sell: 'Sale', dividend: 'Dividend', split: 'Split' }[t.side] || 'Trade'} ${t.symbol} · ${fmtDate(t.date)}`,
+    `<p class="trade-view-head">${headline}</p>${split}${out.length ? `<ul class="lines trade-view">${out.join('')}</ul>` : ''}
+    ${holding}`);
+}

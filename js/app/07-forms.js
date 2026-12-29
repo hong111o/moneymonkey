@@ -694,3 +694,52 @@ function explain(what, param) {
 
   openSheet(title, body, (e) => { if (e.target.closest('a')) dialog().close(); });
 }
+
+// Merge one cash account into another: balances, history and links move; the account goes.
+function openMergeAccount(fromId) {
+  const from = state.accounts.find((a) => a.id === fromId);
+  if (!from) return toast('That account is no longer here.');
+  const others = state.accounts.filter((a) => a.id !== fromId);
+  if (!others.length) return toast('Add another account first — there’s nothing to merge into.');
+  const tryOn = (intoId) => {
+    const copy = JSON.parse(JSON.stringify(state));
+    const r = Calc.mergeAccounts(copy, fromId, intoId, todayISO(), Date.now());
+    return { copy, r };
+  };
+  const describe = (intoId) => {
+    if (!intoId) return 'Choose the account to keep.';
+    const into = state.accounts.find((a) => a.id === intoId);
+    const { copy, r } = tryOn(intoId);
+    const after = copy.accounts.find((a) => a.id === intoId);
+    const now = (c) => (Calc.accountBalances(after).find((b) => b.currency === c) || { amount: 0 }).amount;
+    const was = (c) => (Calc.accountBalances(into).find((b) => b.currency === c) || { amount: 0 }).amount;
+    const out = [
+      ...r.added.map((x) => `${esc(x.currency)}: ${money(was(x.currency), x.currency)} + ${money(x.amount, x.currency)} → <strong>${money(now(x.currency), x.currency)}</strong>`),
+      ...r.moved.map((x) => `${esc(x.currency)}: <strong>${money(x.amount, x.currency)}</strong> added as a new currency`),
+    ];
+    if (!out.length) out.push('No balances to move.');
+    if (r.links) out.push(`${plural(r.links, 'link')} (payments, cards, deposits…) now use “${esc(into.name)}”`);
+    if (r.history) out.push(`${plural(r.history, 'history entry', 'history entries')} now shown under “${esc(into.name)}”`);
+    if (r.ended.length) out.push(`<span class="warn-text">Stops (now within one account): ${r.ended.map(esc).join(', ')}</span>`);
+    if (from.everyday && !into.everyday) out.push('“Everyday spending account” is switched on for it');
+    out.push(`“${esc(from.name)}” is then deleted.`);
+    return out.join('<br>');
+  };
+  openForm({
+    title: 'Merge Account',
+    intro: `Moves everything in “${esc(from.name)}” into the account you keep: balances (same currency added together), its history, and every payment, card or deposit linked to it.`,
+    fields: [{ key: 'intoId', label: 'Merge into', type: 'select', required: true, span: true, options: () => [{ value: '', label: 'Choose…' }, ...others.map((a) => ({ value: a.id, label: `${a.name}${a.platform ? ` · ${a.platform}` : ''} (${Calc.accountBalances(a).map((b) => b.currency).join(', ') || 'empty'})` }))] }],
+    values: { intoId: '' },
+    submitLabel: 'Merge',
+    preview: (v) => { try { return describe(v.intoId); } catch (err) { return `<span class="warn-text">${esc(err.message)}</span>`; } },
+    onSave: (v) => {
+      const into = state.accounts.find((a) => a.id === v.intoId);
+      if (!into) return 'Choose the account to keep.';
+      const snap = JSON.stringify(state);
+      Calc.mergeAccounts(state, fromId, into.id, todayISO(), Date.now());
+      commit();
+      location.hash = `#account/${encodeURIComponent(into.id)}`;
+      setTimeout(() => undoToast(`“${from.name}” merged into “${into.name}”`, () => { restoreSnapshot(snap); toast('Merge undone'); }));
+    },
+  });
+}

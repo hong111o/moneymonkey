@@ -63,6 +63,16 @@ The boxes pop up at most once a day per device, and alerts on the dashboard stay
 
 **Paid from a different account?** Tap **Change** next to the account in any payment box to pick another one for that payment. Tick **"Always pay this from here"** to make it the usual account for that bill, card, income or saver. If the account doesn't hold the payment's currency, you choose which balance it came from, as usual.
 
+### Merge two accounts
+
+Have the same bank account twice, or closed one and moved the money? Open the account to remove (Cash & Bank → the account) and tap **Merge into…** (or **Merge** in its Edit account window), then choose the account to keep. Before you confirm it shows:
+- **Balances:** the same currency is added together (interest earned so far included); other currencies are added as new lines.
+- **Links:** payments, cards, fixed deposits and trades that used it now use the kept account. A transfer between the two accounts stops, since it would now be within one account.
+- **History:** its activity and trades are shown under the kept account, still with the old account's name, as it was then.
+- **Everyday spending:** if either account had it, the kept one does.
+
+The merged account is then deleted. **Undo** appears for a few seconds; after that, use a backup.
+
 ### Everyday spending from a balance (debit card, cash)
 
 You don't have to record debit-card spending item by item. Tick **Everyday spending account (debit card)** on the account (e.g. a UK current account). At each check-in, type its balance from your bank app, and MoneyMonkey works out the rest:
@@ -226,7 +236,9 @@ At the top of Stocks & ETFs and of Crypto, a chart like the net worth one shows 
 
 ### Change or delete a trade
 
-Typed a wrong price, quantity, fee, date or cash account? Tap **Edit** next to the trade in **History** (or tap it in a holding's or account's activity). You can also move its cash to another account, or to none: the old account gets the money back and the new one is changed instead (in another currency, enter what the broker charged or leave it blank for today's rate). Before you save, the window shows what changes.
+**History** (Stocks & ETFs or Crypto → History) lists every trade. Use **‹ month ›** to look at one month (the totals follow it) and the platform and type filters to narrow it down. It opens **locked**: tap a trade to see how it has done since: a buy against today's price, a sale against what the shares would be worth if you'd kept them, a dividend as a % of what you paid (and over 12 months). Later splits are allowed for.
+
+Typed a wrong price, quantity, fee, date or cash account? Unlock History (🔒), then tap **Edit** next to the trade (or tap it in a holding's or account's activity). You can also move its cash to another account, or to none: the old account gets the money back and the new one is changed instead (in another currency, enter what the broker charged or leave it blank for today's rate). Before you save, the window shows what changes.
 - **Save changes:** MoneyMonkey works the holding out again from that trade on: the average cost, the profit on later sales, and the cash the trade moved. Anything you changed by hand on the holding since is kept.
 - **Delete:** reverses the trade. A holding removed by a sale you delete comes back (stocks).
 - It won't save a change that would make a later sale sell more than you held.

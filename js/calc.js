@@ -1011,6 +1011,60 @@
     return { amount, accrued, value: amount + accrued, daily: (amount * rate) / 365 };
   }
 
+  // Merges account `fromId` into `intoId`: balances added (same currency) or moved across,
+  // and everything that pointed at it (history, payments, cards, deposits, trades) now points
+  // at the kept account. The merged account is deleted. Returns what changed.
+  const MERGE_SECTIONS = ['stocks', 'crypto', 'deposits', 'properties', 'others', 'liabilities', 'cashflows', 'spending', 'cards', 'goals', 'activity', 'trades', 'everyday'];
+  function mergeAccounts(state, fromId, intoId, today, nowMs) {
+    const accts = state.accounts || [];
+    const from = accts.find((a) => a.id === fromId), into = accts.find((a) => a.id === intoId);
+    if (!from || !into) throw new Error('Account not found.');
+    if (from === into) throw new Error('Choose a different account to merge into.');
+    const out = { added: [], moved: [], links: 0, history: 0, ended: [] };
+    for (const line of accountBalances(from)) {
+      const v = round2(balanceValue(line, today).value);
+      if (accountBalances(into).some((b) => b.currency === line.currency)) {
+        adjustLine(into, line.currency, v, today);
+        out.added.push({ currency: line.currency, amount: v });
+      } else {
+        into.balances = accountBalances(into);
+        delete into.currency;
+        delete into.balance;
+        into.balances.push({ ...line });
+        out.moved.push({ currency: line.currency, amount: v });
+      }
+    }
+    if (from.everyday) into.everyday = true;
+    if (from.note) into.note = [into.note, from.note].filter(Boolean).join(' · ');
+    into._mt = nowMs;
+    const HISTORY = { activity: true, trades: true, everyday: true };
+    for (const sec of MERGE_SECTIONS) {
+      for (const item of state[sec] || []) {
+        let hit = false;
+        for (const k of Object.keys(item)) {
+          if (!/ccountId$/.test(k) || item[k] !== fromId) continue;
+          item[k] = intoId;
+          const nk = k.replace(/Id$/, 'Name');
+          if (nk in item && !HISTORY[sec]) item[nk] = into.name; // history keeps the name it had then
+          hit = true;
+        }
+        if (!hit) continue;
+        item._mt = nowMs;
+        if (HISTORY[sec]) out.history++;
+        else out.links++;
+        // A payment between the two accounts is now within one account: it stops.
+        if (sec === 'cashflows' && item.accountId && item.accountId === item.toAccountId && item.active !== false) {
+          item.active = false;
+          out.ended.push(item.name);
+        }
+      }
+    }
+    state.accounts = accts.filter((a) => a.id !== fromId);
+    state.deleted = state.deleted || {};
+    state.deleted[fromId] = nowMs;
+    return out;
+  }
+
   // Changes an account's balance in `currency` by `delta` on `date`, adding the line if needed.
   function adjustLine(acct, currency, delta, date) {
     acct.balances = accountBalances(acct);
@@ -1490,6 +1544,43 @@
   }
 
   // Realised profit of sells (optionally one section, from a date), in base via `toBaseFn`.
+  // What a past trade looks like today (read-only "view" of History):
+  // a buy's lot vs today's price, a sale vs what it would be worth if kept, a dividend's yield on cost.
+  // Later splits are taken into account (10 shares before a 1→2 split are 20 now).
+  function tradeInsight(state, id) {
+    const t = (state.trades || []).find((e) => e.id === id);
+    if (!t) return null;
+    const h = (state[t.section] || []).find((x) => x.id === t.holdingId);
+    const hv = h ? holdingValue(h) : null;
+    const price = hv && hv.price > 0 ? hv.price : null;
+    const later = (s) => s.date > t.date || (s.date === t.date && (s._mt || 0) > (t._mt || 0));
+    const splits = (state.trades || []).filter((s) => s.side === 'split' && s.holdingId === t.holdingId && s.id !== t.id && later(s));
+    const adj = splits.reduce((m, s) => m * (+s.ratio || 1), 1);
+    const out = { trade: t, held: !!h, live: !!(hv && hv.live), price, adj, currency: t.currency };
+    if (t.side === 'buy' || t.side === 'sell') {
+      out.sharesNow = (+t.quantity || 0) * adj;
+      out.priceThen = (+t.price || 0) / adj; // per today's share
+      if (price != null) {
+        out.valueNow = round2(out.sharesNow * price);
+        out.diff = round2(out.valueNow - (+t.total || 0)); // buy: gain on the lot; sell: what keeping it would have made
+        out.pct = +t.total > 0 ? out.diff / +t.total : null;
+        out.priceChange = out.priceThen > 0 ? price / out.priceThen - 1 : null;
+      }
+    }
+    if (t.side === 'dividend') {
+      const b = t.before || {};
+      const cost = (+b.quantity || 0) * (+b.avgCost || 0);
+      out.costThen = round2(cost);
+      out.yieldOnCost = cost > 0 ? (+t.amount || 0) / cost : null;
+      const from = toISO(addDays(parseDate(t.date), -365));
+      const year = (state.trades || []).filter((d) => d.side === 'dividend' && d.holdingId === t.holdingId && d.date > from && d.date <= t.date);
+      out.yearCount = year.length;
+      out.yearAmount = round2(year.reduce((a, d) => a + (+d.amount || 0), 0));
+      out.yearYield = cost > 0 ? out.yearAmount / cost : null;
+    }
+    return out;
+  }
+
   function realisedProfit(trades, toBaseFn, section, fromDate) {
     let total = 0;
     const sells = (trades || []).filter((e) => e.side === 'sell' && e.realised != null && (!section || e.section === section) && (!fromDate || e.date >= fromDate));
@@ -1730,6 +1821,6 @@
     itemValue, itemParts, itemValues, migratePlatforms, platformBreakdown,
     accountBalances, migrateAccounts, cashByCurrency, accountForPlatform, linkDeposits,
     unpaidCardBills, cardDueDate, linkCards,
-    balanceValue, adjustLine, pendingPayments, resolvePayment, undoPayment, paymentCurrency, regularSaverSchedule, regularPaid, shortfall, expectedBalance, splitByMonth, applyTrade, editTrade, realisedProfit, dividendsReceived, transfer, checkinDate, checkinDue, recordCheckin,
+    balanceValue, adjustLine, pendingPayments, resolvePayment, undoPayment, paymentCurrency, regularSaverSchedule, regularPaid, shortfall, expectedBalance, splitByMonth, mergeAccounts, applyTrade, editTrade, tradeInsight, realisedProfit, dividendsReceived, transfer, checkinDate, checkinDue, recordCheckin,
   };
 });
